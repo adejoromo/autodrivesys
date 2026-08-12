@@ -1,0 +1,31 @@
+# =============================================================================
+# AutoDriveSys — CARLA Execution Environment (Phase 5 only)
+# Python 3.8 required — CARLA 0.9.15 does not support Python 3.12
+#
+# Setup on GPU cloud instance (AWS g4dn.xlarge / RunPod):
+#
+#   1. Create a Python 3.8 virtualenv:
+#        python3.8 -m venv carla_env
+#        source carla_env/bin/activate
+#
+#   2. Install CARLA client:
+#        pip install carla==0.9.15
+#
+#   3. Install these requirements:
+#        pip install -r requirements_carla.txt
+#
+#   4. Run batch executor inside this env:
+#        python -m phase5_carla.batch_runner --prompts data/batch_prompts.txt --n 250
+#
+# All other phases (1–4, 6) run in the main Python 3.12 environment.
+# =============================================================================
+
+carla==0.9.15
+
+# Shared deps — pinned to versions compatible with Python 3.8
+python-dotenv==1.0.1
+loguru==0.7.2
+tqdm==4.66.4
+pandas==2.2.2
+numpy==1.24.4
+pydantic==2.7.0

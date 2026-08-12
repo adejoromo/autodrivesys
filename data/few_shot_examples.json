@@ -1,0 +1,14 @@
+[
+  {
+    "nl_prompt": "An ego vehicle approaches a red traffic light at an urban intersection and stops correctly.",
+    "scenic_code": "# TODO (Week 2): Replace with a curated, validated Scenic 2.x example\n# param map = 'Town03'\n# ego = Car"
+  },
+  {
+    "nl_prompt": "A pedestrian crosses the road while an ego vehicle yields at a zebra crossing.",
+    "scenic_code": "# TODO (Week 2): Replace with a curated, validated Scenic 2.x example"
+  },
+  {
+    "nl_prompt": "An adversarial vehicle overtakes the ego on a highway at excessive speed in rain.",
+    "scenic_code": "# TODO (Week 2): Replace with a curated, validated Scenic 2.x example"
+  }
+]

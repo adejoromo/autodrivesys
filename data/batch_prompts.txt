@@ -1,0 +1,15 @@
+Ego vehicle approaches a red traffic light at an urban intersection and stops correctly
+A speeding SUV runs a stop sign at a residential crossroads
+Pedestrian steps into the road mid-block while ego vehicle is travelling at 30 km/h
+Ego vehicle merges onto a highway with a fast-approaching vehicle in the target lane
+Dense fog reduces visibility to 50m on a motorway — ego slows and maintains safe following distance
+An adversarial vehicle cuts in front of the ego at a roundabout
+Ego vehicle passes a school zone at the correct reduced speed while children are present
+Heavy rain on a curved rural road — ego adjusts speed to maintain traction
+Two vehicles approach an uncontrolled intersection simultaneously — right-of-way scenario
+Ego vehicle follows a bicycle lane on an urban road and yields at a shared junction
+Night driving on a poorly lit street — ego activates headlights and reduces speed
+Emergency vehicle overtakes ego on a motorway — ego pulls over correctly
+Ego vehicle encounters a construction zone with a temporary speed limit sign
+A parked delivery truck blocks a lane — ego navigates around it safely
+Ego approaches a pedestrian crossing where a cyclist is waiting to cross
