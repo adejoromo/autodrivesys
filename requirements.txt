@@ -4,6 +4,9 @@
 #
 # Install:
 #   pip install -r requirements.txt
+#
+# NOTE: CARLA 0.9.15 requires a separate Python 3.8 environment.
+#   See requirements_carla.txt for setup instructions.
 # =============================================================================
 
 # Core
@@ -31,6 +34,9 @@ statsmodels==0.14.2
 pandas==2.2.2
 numpy==1.26.4
 matplotlib==3.9.0
+
+# OpenSCENARIO parsing
+scenariogeneration==2.9.0
 
 # Utilities
 tqdm==4.66.4

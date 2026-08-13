@@ -123,15 +123,23 @@ if __name__ == "__main__":
     # Quick smoke test — place sample .txt files under data/docs/
     import os
     from dotenv import load_dotenv
+    from phase1_rag.openscenario_parser import parse_all_xosc
 
     load_dotenv()
     db_path = Path(os.getenv("SQLITE_DB_PATH", "./data/rules.db"))
     docs_dir = Path("./data/docs")
 
     all_chunks: List[RuleChunk] = []
+
+    # Parse plain text docs (Vienna, MUTCD)
     for doc_file in docs_dir.glob("*.txt"):
         prefix = doc_file.stem.upper().replace(" ", "_")
         all_chunks.extend(parse_plain_text(doc_file, prefix))
+
+    # Parse OpenSCENARIO .xosc files
+    xosc_dir = docs_dir / "openscenario"
+    if xosc_dir.exists():
+        all_chunks.extend(parse_all_xosc(xosc_dir))
 
     save_chunks_to_sqlite(all_chunks, db_path)
     print(f"Total chunks stored: {len(all_chunks)}")

@@ -1,0 +1,19 @@
+# Place OpenSCENARIO .xosc example files here.
+#
+# Download sources:
+#
+# 1. CARLA scenario_runner examples (best starting point):
+#    https://github.com/carla-simulator/scenario_runner/tree/master/srunner/examples
+#    These are ready-to-use .xosc files compatible with CARLA 0.9.15
+#
+#    On Ubuntu:
+#    git clone --depth 1 https://github.com/carla-simulator/scenario_runner.git /tmp/scenario_runner
+#    cp /tmp/scenario_runner/srunner/examples/*.xosc data/docs/openscenario/
+#
+# 2. ASAM official examples:
+#    https://github.com/asam-ev/OpenSCENARIO-API/tree/master/examples
+#
+#    git clone --depth 1 https://github.com/asam-ev/OpenSCENARIO-API.git /tmp/osc_api
+#    cp /tmp/osc_api/examples/*.xosc data/docs/openscenario/
+#
+# The parser in phase1_rag/openscenario_parser.py will pick up all .xosc files here.
