@@ -1,14 +1,42 @@
 [
   {
-    "nl_prompt": "An ego vehicle approaches a red traffic light at an urban intersection and stops correctly.",
-    "scenic_code": "# TODO (Week 2): Replace with a curated, validated Scenic 2.x example\n# param map = 'Town03'\n# ego = Car"
+    "nl_prompt": "Ego vehicle approaches a red traffic light at an urban intersection and stops correctly.",
+    "scenic_code": "param map = localPath('../maps/Town03.xodr')\nparam carla_map = 'Town03'\nmodel scenic.simulators.carla.model\n\nbehavior StopAtRedLight():\n    while True:\n        if withinDistanceToTrafficLight(self, 30) and currentTrafficLightColor(self) == TrafficLightColor.RED:\n            take SetBrakeAction(1.0)\n        else:\n            take FollowLaneAction(speed=8.0)\n\nego = Car with behavior StopAtRedLight()\n"
   },
   {
-    "nl_prompt": "A pedestrian crosses the road while an ego vehicle yields at a zebra crossing.",
-    "scenic_code": "# TODO (Week 2): Replace with a curated, validated Scenic 2.x example"
+    "nl_prompt": "A pedestrian crosses the road while the ego vehicle yields at a zebra crossing.",
+    "scenic_code": "param map = localPath('../maps/Town03.xodr')\nparam carla_map = 'Town03'\nmodel scenic.simulators.carla.model\n\nbehavior YieldToPedestrian():\n    while True:\n        if withinDistanceToAnyObjs(self, 15):\n            take SetBrakeAction(0.8)\n        else:\n            take FollowLaneAction(speed=6.0)\n\nego = Car with behavior YieldToPedestrian()\nped = Pedestrian on crosswalk\n"
   },
   {
-    "nl_prompt": "An adversarial vehicle overtakes the ego on a highway at excessive speed in rain.",
-    "scenic_code": "# TODO (Week 2): Replace with a curated, validated Scenic 2.x example"
+    "nl_prompt": "An adversarial vehicle cuts in front of the ego at high speed on a highway.",
+    "scenic_code": "param map = localPath('../maps/Town04.xodr')\nparam carla_map = 'Town04'\nmodel scenic.simulators.carla.model\n\nbehavior CutIn():\n    do FollowLaneAction(speed=25.0) for 3 seconds\n    do LaneChangeAction(direction='left') for 2 seconds\n\nego = Car with behavior FollowLaneAction(speed=20.0)\nadversary = Car following roadDirection for Range(15, 25),\n    with behavior CutIn()\n"
+  },
+  {
+    "nl_prompt": "Ego vehicle navigates a roundabout and yields to a vehicle already in the roundabout.",
+    "scenic_code": "param map = localPath('../maps/Town03.xodr')\nparam carla_map = 'Town03'\nmodel scenic.simulators.carla.model\n\nbehavior EnterRoundabout():\n    while withinDistanceToAnyObjs(self, 10):\n        take SetBrakeAction(0.5)\n    do FollowLaneAction(speed=5.0) for 5 seconds\n\nego = Car with behavior EnterRoundabout()\npriority_vehicle = Car in roundabout with behavior FollowLaneAction(speed=8.0)\n"
+  },
+  {
+    "nl_prompt": "Ego vehicle drives through a school zone at reduced speed while children are present.",
+    "scenic_code": "param map = localPath('../maps/Town05.xodr')\nparam carla_map = 'Town05'\nmodel scenic.simulators.carla.model\n\nego = Car with behavior FollowLaneAction(speed=4.0)\nchild1 = Pedestrian on sidewalk\nchild2 = Pedestrian on sidewalk\n"
+  },
+  {
+    "nl_prompt": "Dense fog reduces visibility — ego slows down and maintains safe following distance.",
+    "scenic_code": "param map = localPath('../maps/Town03.xodr')\nparam carla_map = 'Town03'\nmodel scenic.simulators.carla.model\n\nparam weather = 'SoftRainNoon'\n\nbehavior FogDriving():\n    take SetWeatherAction(fog_density=80, wetness=60)\n    while True:\n        take FollowLaneAction(speed=5.0)\n\nego = Car with behavior FogDriving()\nlead_vehicle = Car ahead of ego by Range(20, 40),\n    with behavior FollowLaneAction(speed=5.0)\n"
+  },
+  {
+    "nl_prompt": "An emergency vehicle approaches from behind — ego pulls over to the right and stops.",
+    "scenic_code": "param map = localPath('../maps/Town03.xodr')\nparam carla_map = 'Town03'\nmodel scenic.simulators.carla.model\n\nbehavior PullOver():\n    while not withinDistanceToAnyObjs(self, 40):\n        take FollowLaneAction(speed=10.0)\n    take SetBrakeAction(1.0)\n\nego = Car with behavior PullOver()\nemergency = Car following roadDirection for Range(50, 80),\n    with behavior FollowLaneAction(speed=20.0)\n"
+  },
+  {
+    "nl_prompt": "Ego vehicle follows a slow cyclist in a shared lane and waits for safe overtake opportunity.",
+    "scenic_code": "param map = localPath('../maps/Town03.xodr')\nparam carla_map = 'Town03'\nmodel scenic.simulators.carla.model\n\nbehavior FollowCyclist():\n    while withinDistanceToAnyObjs(self, 12):\n        take FollowLaneAction(speed=4.0)\n    do LaneChangeAction(direction='right') for 2 seconds\n\nego = Car with behavior FollowCyclist()\ncyclist = Bicycle ahead of ego by Range(8, 15),\n    with behavior FollowLaneAction(speed=3.5)\n"
+  },
+  {
+    "nl_prompt": "Two vehicles approach an uncontrolled intersection — right-of-way vehicle proceeds, other yields.",
+    "scenic_code": "param map = localPath('../maps/Town05.xodr')\nparam carla_map = 'Town05'\nmodel scenic.simulators.carla.model\n\nbehavior YieldAtUnsignalised():\n    while withinDistanceToIntersection(self, 20):\n        take SetBrakeAction(0.6)\n    take FollowLaneAction(speed=6.0)\n\nego         = Car with behavior FollowLaneAction(speed=8.0)\nyield_car   = Car at intersection, with behavior YieldAtUnsignalised()\n"
+  },
+  {
+    "nl_prompt": "Adversary vehicle runs a stop sign — ego detects and performs emergency braking.",
+    "scenic_code": "param map = localPath('../maps/Town05.xodr')\nparam carla_map = 'Town05'\nmodel scenic.simulators.carla.model\n\nbehavior EmergencyBrake():\n    while not withinDistanceToAnyObjs(self, 10):\n        take FollowLaneAction(speed=10.0)\n    take SetBrakeAction(1.0)\n\nbehavior RunStopSign():\n    take FollowLaneAction(speed=12.0)\n\nego         = Car with behavior EmergencyBrake()\nadversary   = Car at stopSign, with behavior RunStopSign()\n"
   }
 ]

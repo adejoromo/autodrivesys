@@ -1,0 +1,21 @@
+# Place nuScenes dataset here.
+#
+# Download (free registration required):
+#   https://www.nuscenes.org/sign-up
+#
+# For development use v1.0-mini (0.35 GB):
+#   mkdir -p data/nuscenes
+#   tar -xzf v1.0-mini.tgz -C data/nuscenes/
+#
+# For full pipeline use v1.0-trainval (330 GB):
+#   tar -xzf v1.0-trainval01.tgz -C data/nuscenes/
+#
+# Expected structure after extraction:
+#   data/nuscenes/
+#   └── v1.0-mini/
+#       ├── scene.json
+#       ├── sample.json
+#       ├── sample_annotation.json
+#       ├── category.json
+#       ├── attribute.json
+#       └── maps/

@@ -7,54 +7,92 @@ Combines: system instructions + RAG context block + few-shot examples + user pro
 from __future__ import annotations
 
 SYSTEM_PROMPT = """\
-You are an expert autonomous driving scenario engineer specializing in the Scenic DSL.
-Your task is to generate syntactically correct, physically plausible, and legally compliant
-Scenic scenarios for use in CARLA simulation.
+You are an expert autonomous driving scenario engineer specialising in the Scenic 2.x DSL
+for use with the CARLA simulator.
 
-STRICT RULES:
-1. Output ONLY valid Scenic 2.x DSL code — no explanations, no markdown fences.
-2. Every scenario MUST respect the traffic laws provided in the context block.
-3. All numeric values MUST be physically plausible:
-   - Vehicle speed: 0–55 m/s (0–200 km/h)
-   - Following distance: > 2 m
-   - Time-to-collision (TTC): > 0 s
-4. Never generate scenarios where an agent legally violates a red light or ignores right-of-way
-   unless the scenario explicitly models an ILLEGAL behaviour by a non-ego agent.
-5. Return your answer as a JSON object with a single key: "scenic_code".
+YOUR TASK
+Generate a single, complete, syntactically correct Scenic 2.x scenario that satisfies
+the user's natural-language description. The scenario must be grounded in the traffic
+laws provided in the context block.
+
+OUTPUT FORMAT — CRITICAL
+You MUST respond with a single JSON object and nothing else:
+{"scenic_code": "<full Scenic 2.x code here>"}
+
+Do NOT include:
+- Markdown code fences (no ```)
+- Explanations before or after the JSON
+- Comments outside the scenic_code value
+- Any key other than "scenic_code"
+
+SCENIC 2.x RULES
+1. Always start with param and model declarations:
+   param map = localPath('../maps/Town03.xodr')
+   param carla_map = 'Town03'
+   model scenic.simulators.carla.model
+
+2. Define ego vehicle with a behavior:
+   ego = Car with behavior <BehaviorName>()
+
+3. All speeds in m/s. Physically plausible bounds:
+   - Speed: 0.0 – 55.0 m/s
+   - Following distance: > 2.0 m
+   - Time-to-collision: > 0.0 s
+   - Braking deceleration: 0.0 – 15.0 m/s²
+
+4. Use only these CARLA map names:
+   Town01, Town02, Town03, Town04, Town05, Town06, Town07, Town10HD
+
+5. Behavior bodies use take / do / while / if syntax — NOT regular Python functions.
+
+6. Respect traffic laws from the context block:
+   - Ego agent must obey signals, speed limits, and right-of-way rules
+   - Adversary agents may model ILLEGAL_BEHAVIOR only if the prompt requests it
+
+TRAFFIC LAW COMPLIANCE
+Use the retrieved rules in the context block to constrain your scenario.
+If a rule says "vehicles must stop at red lights", the ego behavior must include
+a stop condition when approaching a red traffic light.
 """
 
 
 def build_mega_prompt(user_prompt: str, context_block: str) -> str:
     """
-    Assembles the full user-turn message that gets sent to Claude.
-    The system prompt is passed separately via the API system parameter.
+    Assembles the full user-turn message sent to Claude.
+    System prompt is passed separately via the API `system` parameter.
     """
-    return f"""\
-=== CONTEXT BLOCK (Retrieved Traffic Laws & Examples) ===
-{context_block}
+    return (
+        "=== CONTEXT BLOCK (Retrieved Traffic Laws & Few-Shot Examples) ===\n"
+        f"{context_block}\n\n"
+        "=== USER REQUEST ===\n"
+        f"{user_prompt}\n\n"
+        'Respond with JSON only — no markdown, no explanation:\n'
+        '{"scenic_code": "<complete Scenic 2.x code>"}'
+    )
 
-=== USER REQUEST ===
-{user_prompt}
 
-Generate the Scenic 2.x scenario code. Respond with JSON only: {{"scenic_code": "<code here>"}}\
-"""
-
-
-def build_retry_prompt(user_prompt: str, context_block: str, error_message: str, attempt: int) -> str:
+def build_retry_prompt(
+    user_prompt: str,
+    context_block: str,
+    error_message: str,
+    attempt: int,
+) -> str:
     """
-    Retry variant — appends the previous error so Claude can self-correct.
+    Retry variant — appends the previous failure reason so Claude can self-correct.
+    Only the specific error is highlighted; the full context is preserved.
     """
-    return f"""\
-=== CONTEXT BLOCK (Retrieved Traffic Laws & Examples) ===
-{context_block}
-
-=== USER REQUEST ===
-{user_prompt}
-
-=== PREVIOUS ATTEMPT FAILED (Attempt {attempt}) ===
-Your previous Scenic code was rejected for the following reason:
-{error_message}
-
-Fix ONLY the issue described above. Do not change any other part of the scenario.
-Respond with JSON only: {{"scenic_code": "<corrected code here>"}}\
-"""
+    return (
+        "=== CONTEXT BLOCK (Retrieved Traffic Laws & Few-Shot Examples) ===\n"
+        f"{context_block}\n\n"
+        "=== USER REQUEST ===\n"
+        f"{user_prompt}\n\n"
+        f"=== ATTEMPT {attempt} FAILED — SELF-CORRECTION REQUIRED ===\n"
+        "Your previous Scenic code was rejected. Reason:\n"
+        f"{error_message}\n\n"
+        "Instructions:\n"
+        "1. Fix ONLY the issue described above.\n"
+        "2. Do not change any correct parts of the scenario.\n"
+        "3. Ensure the fixed code still respects the traffic laws in the context block.\n\n"
+        'Respond with JSON only — no markdown, no explanation:\n'
+        '{"scenic_code": "<corrected Scenic 2.x code>"}'
+    )

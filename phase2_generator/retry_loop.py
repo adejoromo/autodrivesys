@@ -1,21 +1,35 @@
 """
 Phase 2 — Week 4
-Retry loop: wraps generate_raw() with automatic error-correction.
-On failure, appends the error message to the prompt and retries up to MAX_RETRIES times.
+Retry loop with automatic self-correction.
+
+On each failure the error is appended to the prompt so Claude can fix
+the specific issue. Max 3 attempts before raising GenerationFailed.
+
+Token cost per scenario (approximate at claude-3-5-sonnet rates):
+  Attempt 1: ~3000 input + ~400 output tokens
+  Attempt 2: ~3400 input + ~400 output tokens (error appended)
+  Attempt 3: ~3800 input + ~400 output tokens
 """
 
 from __future__ import annotations
 
+import os
+import time
 from dataclasses import dataclass, field
-from typing import List
+from typing import List, Optional
 
+import anthropic
+from dotenv import load_dotenv
 from loguru import logger
 
 from phase2_generator.generator import call_claude
 from phase2_generator.prompt_builder import build_mega_prompt, build_retry_prompt
 from phase2_generator.schemas import ScenicResponse
 
-MAX_RETRIES = 3
+load_dotenv()
+
+MAX_RETRIES   = 3
+RETRY_DELAY_S = 1.5   # seconds between retries (avoids API rate-limit bursts)
 
 
 class GenerationFailed(Exception):
@@ -26,34 +40,36 @@ class GenerationFailed(Exception):
 @dataclass
 class GenerationResult:
     scenic_code: str
-    attempts: int
-    errors: List[str] = field(default_factory=list)
-    success: bool = True
+    attempts:    int
+    errors:      List[str] = field(default_factory=list)
+    success:     bool = True
+    total_input_tokens:  int = 0
+    total_output_tokens: int = 0
 
 
-def generate_scenario(user_prompt: str, context_block: str) -> GenerationResult:
+def generate_scenario(
+    user_prompt:   str,
+    context_block: str,
+    max_retries:   int = MAX_RETRIES,
+) -> GenerationResult:
     """
-    Main entry point for Phase 2.
-    Attempts to generate valid Scenic code, retrying on any error up to MAX_RETRIES.
-
-    Args:
-        user_prompt:    Natural language scenario description from the user.
-        context_block:  RAG-retrieved traffic laws + few-shot examples (from Phase 1).
-
-    Returns:
-        GenerationResult with the final scenic_code and attempt metadata.
-
-    Raises:
-        GenerationFailed: If all MAX_RETRIES attempts fail.
+    Generate a Scenic scenario with automatic error-correction retry.
+    If MOCK_GENERATION=true in .env, returns a pre-written scenario instantly.
     """
-    errors: List[str] = []
+    # --- Mock mode ---
+    if os.getenv("MOCK_GENERATION", "false").lower() == "true":
+        from phase2_generator.mock_generator import mock_generate
+        logger.warning("MOCK_GENERATION=true — returning mock scenario (no API call)")
+        return mock_generate(user_prompt)
+    errors:  List[str] = []
     current_message = build_mega_prompt(user_prompt, context_block)
 
-    for attempt in range(1, MAX_RETRIES + 1):
-        logger.info(f"Generation attempt {attempt}/{MAX_RETRIES}")
+    for attempt in range(1, max_retries + 1):
+        logger.info(f"Generation attempt {attempt}/{max_retries}")
+
         try:
             response: ScenicResponse = call_claude(current_message)
-            logger.success(f"Generation succeeded on attempt {attempt}")
+            logger.success(f"✓ Scenario generated on attempt {attempt}")
             return GenerationResult(
                 scenic_code=response.scenic_code,
                 attempts=attempt,
@@ -61,31 +77,76 @@ def generate_scenario(user_prompt: str, context_block: str) -> GenerationResult:
                 success=True,
             )
 
-        except (ValueError, Exception) as e:
+        except anthropic.RateLimitError:
+            wait = 10 * attempt
+            logger.warning(f"Rate limit hit — waiting {wait}s before retry")
+            time.sleep(wait)
+            errors.append(f"RateLimitError on attempt {attempt}")
+
+        except anthropic.APIStatusError as e:
+            error_msg = f"Anthropic API error {e.status_code}: {e.message}"
+            errors.append(error_msg)
+            logger.error(error_msg)
+            if e.status_code in (400, 401, 403):
+                # Non-retryable auth/bad-request errors
+                raise GenerationFailed(
+                    f"Non-retryable API error: {error_msg}"
+                ) from e
+
+        except ValueError as e:
             error_msg = str(e)
             errors.append(error_msg)
-            logger.warning(f"Attempt {attempt} failed: {error_msg}")
+            logger.warning(f"Attempt {attempt} validation failed: {error_msg[:120]}")
 
-            if attempt < MAX_RETRIES:
-                # Build a corrective retry prompt with the error context
-                current_message = build_retry_prompt(
-                    user_prompt=user_prompt,
-                    context_block=context_block,
-                    error_message=error_msg,
-                    attempt=attempt,
-                )
+        except Exception as e:
+            error_msg = f"{type(e).__name__}: {e}"
+            errors.append(error_msg)
+            logger.error(f"Attempt {attempt} unexpected error: {error_msg}")
+
+        # Build corrective prompt for next attempt
+        if attempt < max_retries:
+            time.sleep(RETRY_DELAY_S)
+            current_message = build_retry_prompt(
+                user_prompt=user_prompt,
+                context_block=context_block,
+                error_message=errors[-1],
+                attempt=attempt,
+            )
 
     raise GenerationFailed(
-        f"All {MAX_RETRIES} generation attempts failed.\n"
-        f"Errors:\n" + "\n".join(f"  [{i+1}] {e}" for i, e in enumerate(errors))
+        f"All {max_retries} generation attempts failed.\n"
+        + "\n".join(f"  [{i+1}] {e}" for i, e in enumerate(errors))
     )
 
 
 if __name__ == "__main__":
-    # Smoke test — requires Phase 1 RAG to be set up
-    from phase1_rag.rag_retriever import build_context_block
+    import sys
+    load_dotenv()
 
-    prompt = "A speeding SUV fails to stop at a school zone crosswalk in light fog"
-    ctx = build_context_block(prompt)
-    result = generate_scenario(prompt, ctx)
-    print(f"Success after {result.attempts} attempt(s):\n{result.scenic_code}")
+    prompt = (
+        " ".join(sys.argv[1:])
+        if len(sys.argv) > 1
+        else "Ego vehicle approaches a red traffic light at an urban intersection and stops correctly"
+    )
+
+    # Use a minimal context block so this runs without ChromaDB
+    context_block = (
+        "=== RELEVANT TRAFFIC LAWS ===\n"
+        "[MUTCD-4D.01] Vehicles must stop at red traffic signals at intersections.\n"
+        "[VIENNA-ART23] Driver must obey all traffic signals and road markings.\n"
+    )
+
+    print(f"Prompt : {prompt}")
+    print(f"Mock   : {os.getenv('MOCK_GENERATION', 'false')}")
+    print("-" * 50)
+
+    try:
+        result = generate_scenario(prompt, context_block)
+        print(f"Success  : {result.success}")
+        print(f"Attempts : {result.attempts}")
+        print()
+        print("=== GENERATED SCENIC CODE ===")
+        print(result.scenic_code)
+    except GenerationFailed as e:
+        print(f"FAILED: {e}")
+        sys.exit(1)
