@@ -2,34 +2,34 @@
 Phase 2 — Week 4
 Retry loop with automatic self-correction.
 
-On each failure the error is appended to the prompt so Claude can fix
-the specific issue. Max 3 attempts before raising GenerationFailed.
+On each failure the error message is appended to the prompt so the
+model can fix the specific issue on the next attempt.
+Max 3 attempts before raising GenerationFailed.
 
-Token cost per scenario (approximate at claude-3-5-sonnet rates):
-  Attempt 1: ~3000 input + ~400 output tokens
-  Attempt 2: ~3400 input + ~400 output tokens (error appended)
+Token cost per scenario (approximate GPT-4o rates):
+  Attempt 1: ~3000 input + ~400 output tokens  (~$0.02)
+  Attempt 2: ~3400 input + ~400 output tokens  (error appended)
   Attempt 3: ~3800 input + ~400 output tokens
 """
 
 from __future__ import annotations
 
-import os
 import time
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List
 
-import anthropic
 from dotenv import load_dotenv
 from loguru import logger
+from openai import RateLimitError, APIStatusError
 
-from phase2_generator.generator import call_claude
+from phase2_generator.generator import call_llm
 from phase2_generator.prompt_builder import build_mega_prompt, build_retry_prompt
 from phase2_generator.schemas import ScenicResponse
 
 load_dotenv()
 
 MAX_RETRIES   = 3
-RETRY_DELAY_S = 1.5   # seconds between retries (avoids API rate-limit bursts)
+RETRY_DELAY_S = 1.5   # seconds between retries
 
 
 class GenerationFailed(Exception):
@@ -39,10 +39,10 @@ class GenerationFailed(Exception):
 
 @dataclass
 class GenerationResult:
-    scenic_code: str
-    attempts:    int
-    errors:      List[str] = field(default_factory=list)
-    success:     bool = True
+    scenic_code:         str
+    attempts:            int
+    errors:              List[str] = field(default_factory=list)
+    success:             bool = True
     total_input_tokens:  int = 0
     total_output_tokens: int = 0
 
@@ -53,22 +53,32 @@ def generate_scenario(
     max_retries:   int = MAX_RETRIES,
 ) -> GenerationResult:
     """
-    Generate a Scenic scenario with automatic error-correction retry.
-    If MOCK_GENERATION=true in .env, returns a pre-written scenario instantly.
+    Generate a Scenic scenario with automatic self-correction retry.
+
+    Flow:
+      Attempt 1 : build_mega_prompt  → call_llm → validate
+      Attempt N : build_retry_prompt → call_llm → validate
+                  (previous error appended so model can self-correct)
+
+    Args:
+        user_prompt:   Natural-language scenario description.
+        context_block: RAG context from Phase 1 (laws + few-shot examples).
+        max_retries:   Maximum generation attempts (default 3).
+
+    Returns:
+        GenerationResult on success.
+
+    Raises:
+        GenerationFailed: After max_retries consecutive failures.
     """
-    # --- Mock mode ---
-    if os.getenv("MOCK_GENERATION", "false").lower() == "true":
-        from phase2_generator.mock_generator import mock_generate
-        logger.warning("MOCK_GENERATION=true — returning mock scenario (no API call)")
-        return mock_generate(user_prompt)
-    errors:  List[str] = []
+    errors: List[str] = []
     current_message = build_mega_prompt(user_prompt, context_block)
 
     for attempt in range(1, max_retries + 1):
         logger.info(f"Generation attempt {attempt}/{max_retries}")
 
         try:
-            response: ScenicResponse = call_claude(current_message)
+            response: ScenicResponse = call_llm(current_message)
             logger.success(f"✓ Scenario generated on attempt {attempt}")
             return GenerationResult(
                 scenic_code=response.scenic_code,
@@ -77,18 +87,18 @@ def generate_scenario(
                 success=True,
             )
 
-        except anthropic.RateLimitError:
+        except RateLimitError:
             wait = 10 * attempt
             logger.warning(f"Rate limit hit — waiting {wait}s before retry")
             time.sleep(wait)
             errors.append(f"RateLimitError on attempt {attempt}")
 
-        except anthropic.APIStatusError as e:
-            error_msg = f"Anthropic API error {e.status_code}: {e.message}"
+        except APIStatusError as e:
+            error_msg = f"API error {e.status_code}: {e.message}"
             errors.append(error_msg)
             logger.error(error_msg)
+            # Non-retryable errors
             if e.status_code in (400, 401, 403):
-                # Non-retryable auth/bad-request errors
                 raise GenerationFailed(
                     f"Non-retryable API error: {error_msg}"
                 ) from e
@@ -103,7 +113,7 @@ def generate_scenario(
             errors.append(error_msg)
             logger.error(f"Attempt {attempt} unexpected error: {error_msg}")
 
-        # Build corrective prompt for next attempt
+        # Build self-correcting prompt for next attempt
         if attempt < max_retries:
             time.sleep(RETRY_DELAY_S)
             current_message = build_retry_prompt(
@@ -129,7 +139,6 @@ if __name__ == "__main__":
         else "Ego vehicle approaches a red traffic light at an urban intersection and stops correctly"
     )
 
-    # Use a minimal context block so this runs without ChromaDB
     context_block = (
         "=== RELEVANT TRAFFIC LAWS ===\n"
         "[MUTCD-4D.01] Vehicles must stop at red traffic signals at intersections.\n"
@@ -137,8 +146,7 @@ if __name__ == "__main__":
     )
 
     print(f"Prompt : {prompt}")
-    print(f"Mock   : {os.getenv('MOCK_GENERATION', 'false')}")
-    print("-" * 50)
+    print("-" * 55)
 
     try:
         result = generate_scenario(prompt, context_block)

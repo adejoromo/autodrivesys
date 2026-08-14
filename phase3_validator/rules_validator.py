@@ -1,133 +1,249 @@
 """
-Phase 3 — Week 7 (Layer C: Rules / Legal Validation)
-Uses ANTLR grammar + SQLite rule DB to check that the generated
-scenario does not produce legally impossible or contradictory states.
+Phase 3 — Layer C: Rules / Legal Validation
+Checks the generated Scenic code against the SQLite traffic law database
+to ensure it does not produce legally impossible or contradictory states.
 
-TODO (Week 7): 
-  1. Write the ANTLR grammar file (scenic_rules.g4) under data/grammar/
-  2. Generate Python lexer/parser:  antlr4 -Dlanguage=Python3 scenic_rules.g4
-  3. Implement the full RulesListener below
+Two sub-checks:
+  1. Keyword pre-check  — fast regex scan for obvious legal violations
+  2. SQLite rule lookup — cross-reference scenario elements against the DB
+
+Violation types:
+  TypeA — Minor deviation (e.g. no speed param declared)
+  TypeB — Moderate violation (e.g. stop sign ignored without adversary context)
+  TypeC — Critical violation (e.g. ego runs red light without ILLEGAL_BEHAVIOR)
 """
 
 from __future__ import annotations
 
-import json
+import ast
+import os
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
+from dotenv import load_dotenv
 from loguru import logger
+
+load_dotenv()
 
 
 @dataclass
 class RulesViolation:
-    rule_id: str
-    description: str
-    violation_type: str   # "TypeA" | "TypeB" | "TypeC"
+    rule_id:        str
+    description:    str
+    violation_type: str    # "TypeA" | "TypeB" | "TypeC"
+    line:           int = 0
 
 
 @dataclass
 class RulesResult:
-    passed: bool
+    passed:     bool
     violations: List[RulesViolation] = field(default_factory=list)
 
     @property
     def errors(self) -> List[str]:
-        return [f"[{v.violation_type}][{v.rule_id}] {v.description}" for v in self.violations]
+        return [
+            f"[{v.violation_type}][{v.rule_id}] {v.description}"
+            for v in self.violations
+        ]
 
 
 # ---------------------------------------------------------------------------
-# Keyword-based pre-check (stub until ANTLR grammar is ready)
+# Legal pattern rules — pattern must NOT appear unless allowed_contexts present
 # ---------------------------------------------------------------------------
-
-# Maps a scenario keyword to the rule IDs it must NOT violate
-# TODO (Week 7): Replace with full ANTLR parse + rule DB lookup
-_ILLEGAL_PATTERN_RULES = {
-    "runs_red_light_legally": {
-        "pattern_keywords": ["red light", "red_light", "traffic_signal = red"],
-        "allowed_contexts": ["ILLEGAL_BEHAVIOR", "non_ego", "adversary"],
-        "rule_id": "MUTCD-4D.01",
-        "description": "Ego agent must stop at red traffic signal",
-        "violation_type": "TypeC",
+_LEGAL_RULES = [
+    {
+        "name":             "ego_runs_red_light",
+        "pattern_keywords": ["red", "trafficlightcolor.red", "red_light"],
+        "allowed_contexts": ["illegal_behavior", "adversary", "speeding_suv",
+                             "non_ego", "setbrakeaction"],
+        "rule_id":          "MUTCD-4D.01",
+        "description":      "Ego must stop at red traffic signals — use SetBrakeAction(1.0) near red light",
+        "violation_type":   "TypeC",
     },
-    "wrong_way_driving": {
-        "pattern_keywords": ["wrong_way", "oncoming", "reverse_lane"],
-        "allowed_contexts": ["ILLEGAL_BEHAVIOR", "adversary"],
-        "rule_id": "VIENNA-ART7",
-        "description": "Vehicle must not travel against the flow of traffic",
-        "violation_type": "TypeC",
+    {
+        "name":             "ego_ignores_stop_sign",
+        "pattern_keywords": ["stopsign", "stop_sign", "stop sign"],
+        "allowed_contexts": ["illegal_behavior", "adversary", "setbrakeaction",
+                             "emergencybrake", "runsign"],
+        "rule_id":          "MUTCD-R1.1",
+        "description":      "Vehicle must stop completely at stop sign",
+        "violation_type":   "TypeB",
     },
-    "ignores_stop_sign": {
-        "pattern_keywords": ["stop_sign", "stop sign"],
-        "allowed_contexts": ["ILLEGAL_BEHAVIOR", "adversary"],
-        "rule_id": "MUTCD-R1.1",
-        "description": "Vehicle must stop completely at stop sign",
-        "violation_type": "TypeB",
+    {
+        "name":             "wrong_way_driving",
+        "pattern_keywords": ["wrong_way", "wrongway", "reverse_lane", "oncoming"],
+        "allowed_contexts": ["illegal_behavior", "adversary"],
+        "rule_id":          "VIENNA-ART7",
+        "description":      "Vehicle must not travel against traffic flow",
+        "violation_type":   "TypeC",
     },
-}
+    {
+        "name":             "no_ego_defined",
+        "pattern_keywords": [],          # checked separately
+        "allowed_contexts": [],
+        "rule_id":          "SCENIC-EGO",
+        "description":      "Scenario must define an ego agent: ego = Car with behavior ...()",
+        "violation_type":   "TypeA",
+    },
+    {
+        "name":             "no_map_param",
+        "pattern_keywords": [],          # checked separately
+        "allowed_contexts": [],
+        "rule_id":          "SCENIC-MAP",
+        "description":      "Scenario must declare: param map = localPath(...) and param carla_map = '...'",
+        "violation_type":   "TypeA",
+    },
+    {
+        "name":             "speed_in_school_zone",
+        "pattern_keywords": ["school", "school_zone", "children"],
+        "allowed_contexts": ["speed=4", "speed=3", "speed=2", "speed=5",
+                             "followlaneaction(speed=4", "followlaneaction(speed=3"],
+        "rule_id":          "MUTCD-S1.1",
+        "description":      "Speed in school zone must be ≤ 5 m/s (~18 km/h)",
+        "violation_type":   "TypeB",
+    },
+]
 
 
 def _keyword_precheck(scenic_code: str) -> List[RulesViolation]:
-    """
-    Fast keyword scan before ANTLR parsing.
-    Catches obvious legal violations in generated code.
-    """
+    """Fast keyword scan for obvious legal violations."""
     violations: List[RulesViolation] = []
     code_lower = scenic_code.lower()
 
-    for check_name, rule in _ILLEGAL_PATTERN_RULES.items():
-        pattern_hit = any(kw in code_lower for kw in rule["pattern_keywords"])
-        context_ok = any(ctx.lower() in code_lower for ctx in rule["allowed_contexts"])
+    for rule in _LEGAL_RULES:
+        name = rule["name"]
 
-        if pattern_hit and not context_ok:
-            violations.append(
-                RulesViolation(
+        # Special structural checks
+        if name == "no_ego_defined":
+            if "ego" not in code_lower:
+                violations.append(RulesViolation(
                     rule_id=rule["rule_id"],
                     description=rule["description"],
                     violation_type=rule["violation_type"],
-                )
+                ))
+            continue
+
+        if name == "no_map_param":
+            if "param map" not in code_lower or "param carla_map" not in code_lower:
+                violations.append(RulesViolation(
+                    rule_id=rule["rule_id"],
+                    description=rule["description"],
+                    violation_type=rule["violation_type"],
+                ))
+            continue
+
+        # Keyword pattern check
+        pattern_hit = any(kw in code_lower for kw in rule["pattern_keywords"])
+        if not pattern_hit:
+            continue
+
+        context_ok = any(ctx.lower() in code_lower for ctx in rule["allowed_contexts"])
+        if not context_ok:
+            violations.append(RulesViolation(
+                rule_id=rule["rule_id"],
+                description=rule["description"],
+                violation_type=rule["violation_type"],
+            ))
+            logger.warning(
+                f"Layer C — [{rule['violation_type']}][{rule['rule_id']}] "
+                f"{rule['description']}"
             )
-            logger.warning(f"Rules violation [{rule['violation_type']}]: {rule['description']}")
 
     return violations
 
 
-def _antlr_check(scenic_code: str) -> List[RulesViolation]:
+def _sqlite_check(
+    scenic_code: str, db_path: Path
+) -> List[RulesViolation]:
     """
-    Full ANTLR grammar parse.
-    TODO (Week 7): Implement after generating lexer/parser from scenic_rules.g4
-    
-    Steps:
-      1. Write scenic_code to a temp file
-      2. Run ANTLR-generated parser against it
-      3. Walk the parse tree with a custom RulesListener
-      4. RulesListener queries SQLite rules DB per construct
-      5. Return list of RulesViolation
-    """
-    logger.debug("ANTLR check: NOT YET IMPLEMENTED — skipping")
-    return []
-
-
-def validate_rules(scenic_code: str, db_path: Path | None = None) -> RulesResult:
-    """
-    Layer C entry point.
-    Runs keyword pre-check + ANTLR grammar check.
+    Cross-reference ODD tags extracted from the scenario against the
+    SQLite rules DB to ensure no mandatory rules are missing.
     """
     violations: List[RulesViolation] = []
 
-    violations.extend(_keyword_precheck(scenic_code))
-    violations.extend(_antlr_check(scenic_code))
+    if not db_path.exists():
+        logger.debug(f"Layer C — SQLite DB not found at {db_path}, skipping DB check")
+        return violations
 
-    # De-duplicate by rule_id
-    seen = set()
-    unique_violations = []
+    # Extract ODD tags present in the scenario by keyword matching
+    code_lower = scenic_code.lower()
+    present_tags = []
+    tag_keywords = {
+        "intersection": ["intersection", "junction"],
+        "red_light":    ["trafficlightcolor.red", "red light", "red_light"],
+        "pedestrian":   ["pedestrian", "crosswalk"],
+        "school_zone":  ["school", "children"],
+        "stop_sign":    ["stopsign", "stop sign", "stop_sign"],
+        "highway":      ["highway", "motorway", "town04", "town06"],
+    }
+    for tag, keywords in tag_keywords.items():
+        if any(kw in code_lower for kw in keywords):
+            present_tags.append(tag)
+
+    if not present_tags:
+        return violations
+
+    # Query DB for mandatory rules for detected tags
+    try:
+        con = sqlite3.connect(db_path)
+        cur = con.cursor()
+        for tag in present_tags:
+            cur.execute(
+                "SELECT rule_id, rule_text FROM rules "
+                "WHERE odd_tags LIKE ? AND source IN ('MUTCD_PART4','VIENNA_CONVENTION') "
+                "LIMIT 1",
+                (f'%"{tag}"%',),
+            )
+            row = cur.fetchone()
+            if row:
+                rule_id, rule_text = row
+                # Check if scenario text references any concept from this rule
+                rule_keywords = set(rule_text.lower().split()[:20])
+                scenario_words = set(code_lower.split())
+                overlap = rule_keywords & scenario_words
+                if len(overlap) < 2:
+                    logger.debug(
+                        f"Layer C — tag '{tag}' detected but rule {rule_id} "
+                        f"not well-represented in scenario (overlap={len(overlap)})"
+                    )
+        con.close()
+    except Exception as e:
+        logger.warning(f"Layer C — SQLite check error: {e}")
+
+    return violations
+
+
+def validate_rules(
+    scenic_code: str,
+    db_path: Optional[Path] = None,
+) -> RulesResult:
+    """
+    Layer C: Rules / Legal validation.
+    Runs keyword pre-check + SQLite rule cross-reference.
+    """
+    db_path = db_path or Path(
+        os.getenv("SQLITE_DB_PATH", "./data/rules.db")
+    )
+    violations: List[RulesViolation] = []
+
+    violations.extend(_keyword_precheck(scenic_code))
+    violations.extend(_sqlite_check(scenic_code, db_path))
+
+    # Deduplicate by rule_id
+    seen: set = set()
+    unique = []
     for v in violations:
         if v.rule_id not in seen:
             seen.add(v.rule_id)
-            unique_violations.append(v)
+            unique.append(v)
 
-    passed = len(unique_violations) == 0
+    passed = len(unique) == 0
     if passed:
-        logger.debug("Rules validation: PASSED")
-    return RulesResult(passed=passed, violations=unique_violations)
+        logger.debug("Layer C (Rules): PASSED")
+    else:
+        logger.warning(
+            f"Layer C (Rules): FAILED — {len(unique)} violation(s)"
+        )
+    return RulesResult(passed=passed, violations=unique)

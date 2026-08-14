@@ -1,0 +1,10 @@
+The self-driving car enters a roundabout  and yields to a speeding truck already circulating.
+The ego vehicle encounters a cyclist crossing the road at a marked crosswalk in light rain.
+The ego car enters a roundabout at dusk and yields to a distracted driver already circulating.
+The ego vehicle merges onto a motorway  while a speeding truck approaches in the target lane.
+The ego car encounters a speeding truck crossing the road at a marked crosswalk in light rain.
+The autonomous vehicle encounters a motorcycle crossing the road at a marked crosswalk at dusk.
+The ego vehicle drives through a school zone in wet road conditions while children are crossing the road.
+The self-driving car follows a motorcycle in a shared lane  and waits for a safe overtaking opportunity.
+The self-driving car safely overtakes a pedestrian on a two-lane road .
+The ego vehicle approaches a red traffic light at an urban intersection  and must stop correctly.

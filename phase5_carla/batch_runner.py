@@ -39,8 +39,16 @@ from tqdm import tqdm
 
 
 def load_prompts(path: Path) -> List[str]:
-    """One prompt per line in the text file."""
-    return [line.strip() for line in path.read_text().splitlines() if line.strip()]
+    """Load prompts from file. Auto-generates if file is missing or too small."""
+    if path.exists():
+        prompts = [l.strip() for l in path.read_text().splitlines() if l.strip()]
+        if prompts:
+            logger.info(f"Loaded {len(prompts)} prompts from {path}")
+            return prompts
+
+    logger.warning(f"Prompt file not found or empty at {path} — auto-generating")
+    from phase1_rag.prompt_generator import load_or_generate_prompts
+    return load_or_generate_prompts(output_path=path, n=250, use_gpt=True)
 
 
 def _run_carla_via_subprocess(
