@@ -8,7 +8,11 @@ Usage:
   python -m phase3_validator.test_validator
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 from dataclasses import dataclass
 from typing import List, Tuple

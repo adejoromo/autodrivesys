@@ -3,7 +3,11 @@ Phase 2 — Week 3
 Pydantic schemas for strict Claude API output validation.
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 from pydantic import BaseModel, field_validator
 
@@ -69,3 +73,35 @@ class ScenicResponse(BaseModel):
                 "Add: ego = Car with behavior <BehaviorName>()"
             )
         return v
+
+
+if __name__ == "__main__":
+    """
+    Test the Pydantic schema with valid and invalid inputs.
+    Usage: python -m phase2_generator.schemas
+    """
+    from pydantic import ValidationError
+
+    tests = [
+        ("Valid scenario",     {"scenic_code": "ego = Car\nbehavior Drive(): pass"}, True),
+        ("Empty code",         {"scenic_code": ""},                                   False),
+        ("No ego keyword",     {"scenic_code": "x = 1 + 2"},                         False),
+        ("Prose response",     {"scenic_code": "I cannot generate this scenario."},   False),
+        ("Missing scenic kw",  {"scenic_code": "speed = 10\ndistance = 20"},          False),
+    ]
+
+    print("Schema validation tests:\n")
+    for name, data, expected_pass in tests:
+        try:
+            r = ScenicResponse(**data)
+            passed = True
+            detail = f"scenic_code length: {len(r.scenic_code)}"
+        except ValidationError as e:
+            passed = False
+            detail = str(e).splitlines()[0]
+
+        ok = passed == expected_pass
+        icon = "✓" if ok else "✗"
+        print(f"  {icon} {name}: {'PASS' if passed else 'FAIL'} (expected {'PASS' if expected_pass else 'FAIL'})")
+        if not passed:
+            print(f"    → {detail}")

@@ -13,7 +13,11 @@ Violation types:
   TypeC — Critical violation (e.g. ego runs red light without ILLEGAL_BEHAVIOR)
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import ast
 import os
@@ -247,3 +251,40 @@ def validate_rules(
             f"Layer C (Rules): FAILED — {len(unique)} violation(s)"
         )
     return RulesResult(passed=passed, violations=unique)
+
+
+if __name__ == "__main__":
+    """
+    Run 5 rules validation tests.
+    Usage: python -m phase3_validator.rules_validator
+    """
+    _VALID_BASE = """\
+param map = localPath('../maps/Town03.xodr')
+param carla_map = 'Town03'
+model scenic.simulators.carla.model
+"""
+    tests = [
+        ("Valid compliant scenario",
+         _VALID_BASE + "behavior D():\n    take FollowLaneAction(speed=8.0)\nego = Car with behavior D()",
+         True),
+        ("Missing ego",
+         _VALID_BASE + "car = Car with behavior FollowLaneAction(speed=8.0)",
+         False),
+        ("Missing map param",
+         "model scenic.simulators.carla.model\nbehavior D():\n    pass\nego = Car with behavior D()",
+         False),
+        ("Ego runs red light",
+         _VALID_BASE + "behavior RunRed():\n    if ego.light == TrafficLightColor.RED:\n        take FollowLaneAction(speed=15.0)\nego = Car with behavior RunRed()",
+         False),
+        ("Adversary wrong way (allowed)",
+         _VALID_BASE + "behavior Legal():\n    take FollowLaneAction(speed=8.0)\nbehavior IllegalAdversary():\n    take FollowLaneAction(speed=10.0)\nego = Car with behavior Legal()\nadversary = Car with behavior IllegalAdversary()",
+         True),
+    ]
+
+    print("Rules Validator — standalone tests\n")
+    for name, code, expected in tests:
+        result = validate_rules(code)
+        ok = result.passed == expected
+        print(f"  {'✓' if ok else '✗'} {name}: {'PASS' if result.passed else 'FAIL'}")
+        for e in result.errors:
+            print(f"    → {e}")

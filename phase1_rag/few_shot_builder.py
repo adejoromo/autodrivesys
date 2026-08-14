@@ -10,7 +10,11 @@ Examples are stored in data/few_shot_examples.json and loaded at runtime.
 Add new examples by editing that file — no code changes required.
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import json
 from pathlib import Path
@@ -233,3 +237,17 @@ def format_few_shot_block(examples: List[dict]) -> str:
         lines.append(f"# Prompt: {ex['nl_prompt']}")
         lines.append(ex["scenic_code"].strip())
     return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    """
+    Show all loaded few-shot examples.
+    Usage: python -m phase1_rag.few_shot_builder
+    """
+    examples = load_few_shot_examples()
+    print(f"Few-shot examples: {len(examples)}\n")
+    for i, ex in enumerate(examples, 1):
+        print(f"[{i:02d}] {ex['nl_prompt']}")
+        print(f"     Code preview: {ex['scenic_code'].strip().splitlines()[0]}")
+        print()
+    print(format_few_shot_block(examples[:2]))

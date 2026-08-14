@@ -4,7 +4,11 @@ Constructs the mega-prompt sent to Claude 3.5 Sonnet.
 Combines: system instructions + RAG context block + few-shot examples + user prompt.
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 SYSTEM_PROMPT = """\
 You are an expert autonomous driving scenario engineer specialising in the Scenic 2.x DSL
@@ -96,3 +100,35 @@ def build_retry_prompt(
         'Respond with JSON only — no markdown, no explanation:\n'
         '{"scenic_code": "<corrected Scenic 2.x code>"}'
     )
+
+
+if __name__ == "__main__":
+    """
+    Preview the mega-prompt and retry-prompt for a given user input.
+    Usage: python -m phase2_generator.prompt_builder [prompt]
+    """
+    import sys
+    prompt = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else \
+        "Ego vehicle approaches a red traffic light at an urban intersection"
+
+    context_block = (
+        "=== RELEVANT TRAFFIC LAWS ===\n"
+        "[MUTCD-4D.01] Vehicles must stop at red traffic signals at intersections.\n"
+        "[VIENNA-ART23] Driver must obey all traffic signals and road markings.\n"
+    )
+
+    print("=" * 60)
+    print("SYSTEM PROMPT")
+    print("=" * 60)
+    print(SYSTEM_PROMPT)
+
+    print("=" * 60)
+    print("MEGA PROMPT (Attempt 1)")
+    print("=" * 60)
+    print(build_mega_prompt(prompt, context_block))
+
+    print("=" * 60)
+    print("RETRY PROMPT (Attempt 2 — simulated error)")
+    print("=" * 60)
+    print(build_retry_prompt(prompt, context_block,
+                             "SyntaxError at line 3: invalid syntax", attempt=1))

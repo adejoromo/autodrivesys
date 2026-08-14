@@ -10,7 +10,11 @@ The error list is formatted to feed directly back into the Phase 2
 retry prompt so GPT-4o can self-correct on the next attempt.
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import os
 import sys

@@ -25,7 +25,11 @@ Usage:
   chunks = parse_nuscenes(dataroot="./data/nuscenes", version="v1.0-mini")
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import json
 from pathlib import Path

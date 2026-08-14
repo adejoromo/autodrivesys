@@ -9,7 +9,11 @@ Features:
   - Graceful handling of empty collection on first query
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import os
 from pathlib import Path
@@ -149,3 +153,35 @@ def collection_stats(db_path: Optional[str] = None) -> dict:
             src = meta.get("source", "unknown")
             sources[src] = sources.get(src, 0) + 1
     return {"total_chunks": count, "sources": sources}
+
+
+if __name__ == "__main__":
+    """
+    Embed all chunks from SQLite into ChromaDB, then run a test query.
+    Usage: python -m phase1_rag.embedder [query]
+    """
+    import sys
+    import os
+    from dotenv import load_dotenv
+    from phase1_rag.document_parser import load_chunks_from_sqlite
+
+    load_dotenv()
+    db_path = Path(os.getenv("SQLITE_DB_PATH", "./data/rules.db"))
+
+    print("Loading chunks from SQLite...")
+    chunks = load_chunks_from_sqlite(db_path)
+    print(f"Loaded {len(chunks)} chunks")
+
+    print("Embedding into ChromaDB...")
+    embed_chunks(chunks)
+    stats = collection_stats()
+    print(f"\nChromaDB stats: {stats}")
+
+    # Test query
+    query = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else \
+        "vehicle approaching red traffic light at intersection"
+    print(f"\nTest query: '{query}'")
+    results = retrieve_top_k(query, k=3)
+    print(f"\nTop {len(results)} results:")
+    for r in results:
+        print(f"  [{r['rule_id']}] dist={r['distance']:.4f} | {r['rule_text'][:80]}...")

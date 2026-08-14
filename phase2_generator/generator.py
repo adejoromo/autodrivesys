@@ -5,7 +5,11 @@ GPT-4o is used because Anthropic Claude is geo-restricted in Nigeria.
 The interface is identical — swap MODEL and client if Claude becomes available.
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import json
 import os

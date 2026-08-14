@@ -7,7 +7,11 @@ Scenic 2.x is a Python superset, so Python's compiler catches most
 low-level syntax issues. This is the cheapest and fastest check.
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import re
 import subprocess

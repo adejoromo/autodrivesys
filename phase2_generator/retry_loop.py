@@ -12,7 +12,11 @@ Token cost per scenario (approximate GPT-4o rates):
   Attempt 3: ~3800 input + ~400 output tokens
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import time
 from dataclasses import dataclass, field

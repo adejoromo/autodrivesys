@@ -10,7 +10,11 @@ Supports:
   - SQLite persistence for Phase 3 rules validation
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import json
 import re
@@ -220,3 +224,46 @@ def query_rules_by_tag(tag: str, db_path: Path) -> List[RuleChunk]:
                   odd_tags=json.loads(r[2]), source=r[3])
         for r in rows
     ]
+
+
+if __name__ == "__main__":
+    """
+    Parse all regulatory documents and save to SQLite.
+    Usage: python -m phase1_rag.document_parser
+    """
+    import os
+    from dotenv import load_dotenv
+    from phase1_rag.openscenario_parser import parse_all_xosc
+
+    load_dotenv()
+    db_path  = Path(os.getenv("SQLITE_DB_PATH", "./data/rules.db"))
+    docs_dir = Path("./data/docs")
+
+    all_chunks: list = []
+
+    # Plain text docs
+    for doc_file in sorted(docs_dir.glob("*.txt")) + sorted(docs_dir.glob("*.md")):
+        prefix = doc_file.stem.upper().replace(" ", "_").replace("-", "_")
+        chunks = parse_plain_text(doc_file, prefix)
+        all_chunks.extend(chunks)
+        print(f"  {doc_file.name}: {len(chunks)} chunks")
+
+    # OpenSCENARIO
+    xosc_dir = docs_dir / "openscenario"
+    if xosc_dir.exists():
+        xosc_chunks = parse_all_xosc(xosc_dir)
+        all_chunks.extend(xosc_chunks)
+        print(f"  OpenSCENARIO: {len(xosc_chunks)} chunks")
+
+    save_chunks_to_sqlite(all_chunks, db_path)
+    print(f"\nTotal: {len(all_chunks)} chunks → {db_path}")
+
+    # Quick tag summary
+    from collections import Counter
+    tag_counts: Counter = Counter()
+    for c in all_chunks:
+        for t in c.odd_tags:
+            tag_counts[t] += 1
+    print("\nTop ODD tags:")
+    for tag, count in tag_counts.most_common(10):
+        print(f"  {tag}: {count}")

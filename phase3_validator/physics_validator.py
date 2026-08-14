@@ -14,7 +14,11 @@ Checks:
   - Range() values (min must be < max, both must be plausible)
 """
 
+
+
 from __future__ import annotations
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 import ast
 from dataclasses import dataclass, field
@@ -269,3 +273,25 @@ def validate_physics(scenic_code: str) -> PhysicsResult:
     else:
         logger.warning(f"Layer B (Physics): FAILED — {len(unique)} violation(s)")
     return PhysicsResult(passed=passed, violations=unique)
+
+
+if __name__ == "__main__":
+    """
+    Run 5 physics validation tests.
+    Usage: python -m phase3_validator.physics_validator
+    """
+    tests = [
+        ("Valid speed 8 m/s",     "take FollowLaneAction(speed=8.0)\nego = Car", True),
+        ("Valid brake 0.8",       "take SetBrakeAction(0.8)\nego = Car",          True),
+        ("Speed 500 m/s",         "take FollowLaneAction(speed=500.0)\nego = Car", False),
+        ("Brake 1.5",             "take SetBrakeAction(1.5)\nego = Car",           False),
+        ("Range(50, 10)",         "x = Car ahead of ego by Range(50, 10)\nego = Car", False),
+    ]
+
+    print("Physics Validator — standalone tests\n")
+    for name, code, expected in tests:
+        result = validate_physics(code)
+        ok = result.passed == expected
+        print(f"  {'✓' if ok else '✗'} {name}: {'PASS' if result.passed else 'FAIL'}")
+        for e in result.errors:
+            print(f"    → {e}")
